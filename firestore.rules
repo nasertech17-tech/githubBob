@@ -1,0 +1,703 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection check doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'technaser866@gmail.com'
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(list, maxItems) {
+      return list is list && list.size() <= maxItems && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 60));
+    }
+
+    function getRepoData(repoId) {
+      return get(/databases/$(database)/documents/repos/$(repoId)).data;
+    }
+
+    function repoExists(repoId) {
+      return exists(/databases/$(database)/documents/repos/$(repoId));
+    }
+
+    function isRepoMember(repoId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/repos/$(repoId)/members/$(request.auth.uid));
+    }
+
+    function canReadRepo(repoId) {
+      return repoExists(repoId) && (
+        getRepoData(repoId).visibility == 'public' ||
+        (isSignedIn() && (getRepoData(repoId).ownerId == request.auth.uid || isRepoMember(repoId) || isAdmin()))
+      );
+    }
+
+    function canWriteRepo(repoId) {
+      return isVerified() && (
+        (
+          repoExists(repoId) && (
+            getRepoData(repoId).ownerId == request.auth.uid ||
+            isRepoMember(repoId) ||
+            isAdmin()
+          )
+        ) ||
+        (
+          existsAfter(/databases/$(database)/documents/repos/$(repoId)) &&
+          getAfter(/databases/$(database)/documents/repos/$(repoId)).data.ownerId == request.auth.uid
+        )
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'username', 'displayName', 'role', 'followersCount', 'followingCount', 'reposCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'bio', 'avatarUrl', 'portfolioUrl', 'location', 'role', 'followersCount', 'followingCount', 'reposCount', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 40 && data.username.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidString(data.displayName, 1, 80)
+        && (!('bio' in data) || isValidString(data.bio, 0, 300))
+        && (!('avatarUrl' in data) || isValidString(data.avatarUrl, 0, 500))
+        && (!('portfolioUrl' in data) || isValidString(data.portfolioUrl, 0, 250))
+        && (!('location' in data) || isValidString(data.location, 0, 80))
+        && data.role in ['developer', 'admin']
+        && data.followersCount is int && data.followersCount >= 0
+        && data.followingCount is int && data.followingCount >= 0
+        && data.reposCount is int && data.reposCount >= 0
+        && (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'ar'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'notificationsEnabled', 'editorTabSize', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'notificationsEnabled', 'editorTabSize', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.email, 0, 160)
+        && data.notificationsEnabled is bool
+        && data.editorTabSize is int && data.editorTabSize >= 2 && data.editorTabSize <= 8
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFollow(data) {
+      return data.keys().hasAll(['followerId', 'followingId', 'createdAt'])
+        && data.keys().hasOnly(['followerId', 'followingId', 'createdAt'])
+        && isValidId(data.followerId)
+        && isValidId(data.followingId)
+        && data.followerId != data.followingId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRepository(data) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'ownerUsername', 'visibility', 'defaultBranch', 'branches', 'language', 'starsCount', 'forksCount', 'watchersCount', 'likesCount', 'issuesCount', 'prsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'ownerId', 'ownerUsername', 'ownerAvatarUrl', 'description', 'visibility', 'defaultBranch', 'branches', 'language', 'topics', 'starsCount', 'forksCount', 'watchersCount', 'likesCount', 'issuesCount', 'prsCount', 'forkedFromId', 'forkedFromName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80 && data.name.matches('^[a-zA-Z0-9._\\-]+$')
+        && isValidId(data.ownerId)
+        && isValidString(data.ownerUsername, 1, 40)
+        && (!('ownerAvatarUrl' in data) || isValidString(data.ownerAvatarUrl, 0, 500))
+        && (!('description' in data) || isValidString(data.description, 0, 400))
+        && data.visibility in ['public', 'private']
+        && isValidString(data.defaultBranch, 1, 60)
+        && data.branches is list && data.branches.size() >= 1 && data.branches.size() <= 20 && data.branches[0] is string && data.branches[0].size() <= 60
+        && isValidString(data.language, 0, 40)
+        && (!('topics' in data) || isValidStringList(data.topics, 8))
+        && data.starsCount is int && data.starsCount >= 0
+        && data.forksCount is int && data.forksCount >= 0
+        && data.watchersCount is int && data.watchersCount >= 0
+        && data.likesCount is int && data.likesCount >= 0
+        && data.issuesCount is int && data.issuesCount >= 0
+        && data.prsCount is int && data.prsCount >= 0
+        && (!('forkedFromId' in data) || isValidString(data.forkedFromId, 0, 128))
+        && (!('forkedFromName' in data) || isValidString(data.forkedFromName, 0, 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepoMember(data) {
+      return data.keys().hasAll(['uid', 'username', 'role', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'role', 'addedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidString(data.username, 1, 40)
+        && data.role in ['admin', 'maintainer', 'contributor']
+        && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRepoFile(data) {
+      return data.keys().hasAll(['id', 'repoId', 'ownerId', 'path', 'name', 'folder', 'branch', 'language', 'content', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'repoId', 'ownerId', 'path', 'name', 'folder', 'branch', 'language', 'content', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.repoId)
+        && isValidId(data.ownerId)
+        && isValidString(data.path, 1, 240)
+        && isValidString(data.name, 1, 100)
+        && isValidString(data.folder, 0, 200)
+        && isValidString(data.branch, 1, 60)
+        && isValidString(data.language, 0, 40)
+        && isValidString(data.content, 0, 200000)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepoCommit(data) {
+      return data.keys().hasAll(['id', 'repoId', 'branch', 'message', 'authorId', 'authorName', 'filesChanged', 'createdAt'])
+        && data.keys().hasOnly(['id', 'repoId', 'branch', 'message', 'authorId', 'authorName', 'authorAvatarUrl', 'filesChanged', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.repoId)
+        && isValidString(data.branch, 1, 60)
+        && isValidString(data.message, 1, 200)
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 1, 80)
+        && (!('authorAvatarUrl' in data) || isValidString(data.authorAvatarUrl, 0, 500))
+        && data.filesChanged is int && data.filesChanged >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRepoInteraction(data) {
+      return data.keys().hasAll(['id', 'repoId', 'userId', 'type', 'createdAt'])
+        && data.keys().hasOnly(['id', 'repoId', 'userId', 'type', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.repoId)
+        && isValidId(data.userId)
+        && data.type in ['star', 'watch', 'like']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRepoComment(data) {
+      return data.keys().hasAll(['id', 'repoId', 'authorId', 'authorName', 'body', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'repoId', 'authorId', 'authorName', 'authorAvatarUrl', 'body', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.repoId)
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 1, 80)
+        && (!('authorAvatarUrl' in data) || isValidString(data.authorAvatarUrl, 0, 500))
+        && isValidString(data.body, 1, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepoIssue(data) {
+      return data.keys().hasAll(['id', 'repoId', 'repoName', 'ownerId', 'authorId', 'authorName', 'number', 'title', 'body', 'status', 'priority', 'labels', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'repoId', 'repoName', 'ownerId', 'authorId', 'authorName', 'authorAvatarUrl', 'number', 'title', 'body', 'status', 'priority', 'labels', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.repoId)
+        && isValidString(data.repoName, 1, 80)
+        && isValidId(data.ownerId)
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 1, 80)
+        && (!('authorAvatarUrl' in data) || isValidString(data.authorAvatarUrl, 0, 500))
+        && data.number is int && data.number >= 1
+        && isValidString(data.title, 1, 160)
+        && isValidString(data.body, 0, 4000)
+        && data.status in ['open', 'closed']
+        && data.priority in ['low', 'medium', 'high']
+        && isValidStringList(data.labels, 5)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepoPullRequest(data) {
+      return data.keys().hasAll(['id', 'repoId', 'repoName', 'ownerId', 'authorId', 'authorName', 'number', 'title', 'body', 'sourceBranch', 'targetBranch', 'status', 'filesChanged', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'repoId', 'repoName', 'ownerId', 'authorId', 'authorName', 'authorAvatarUrl', 'number', 'title', 'body', 'sourceBranch', 'targetBranch', 'status', 'filesChanged', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.repoId)
+        && isValidString(data.repoName, 1, 80)
+        && isValidId(data.ownerId)
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 1, 80)
+        && (!('authorAvatarUrl' in data) || isValidString(data.authorAvatarUrl, 0, 500))
+        && data.number is int && data.number >= 1
+        && isValidString(data.title, 1, 160)
+        && isValidString(data.body, 0, 4000)
+        && isValidString(data.sourceBranch, 1, 60)
+        && isValidString(data.targetBranch, 1, 60)
+        && data.status in ['open', 'merged', 'closed']
+        && data.filesChanged is int && data.filesChanged >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientId', 'actorId', 'actorName', 'type', 'title', 'message', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientId', 'actorId', 'actorName', 'actorAvatarUrl', 'type', 'title', 'message', 'targetPath', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.recipientId)
+        && isValidId(data.actorId)
+        && isValidString(data.actorName, 1, 80)
+        && (!('actorAvatarUrl' in data) || isValidString(data.actorAvatarUrl, 0, 500))
+        && data.type in ['star', 'fork', 'follow', 'issue', 'pr', 'comment']
+        && isValidString(data.title, 1, 140)
+        && isValidString(data.message, 1, 300)
+        && (!('targetPath' in data) || isValidString(data.targetPath, 0, 160))
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityEvent(data) {
+      return data.keys().hasAll(['id', 'actorId', 'actorName', 'type', 'repoId', 'repoName', 'summary', 'visibility', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorId', 'actorName', 'actorAvatarUrl', 'type', 'repoId', 'repoName', 'summary', 'visibility', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorId)
+        && isValidString(data.actorName, 1, 80)
+        && (!('actorAvatarUrl' in data) || isValidString(data.actorAvatarUrl, 0, 500))
+        && data.type in ['repo_created', 'commit', 'star', 'fork', 'issue', 'pr']
+        && isValidId(data.repoId)
+        && isValidString(data.repoName, 1, 120)
+        && isValidString(data.summary, 1, 240)
+        && data.visibility in ['public', 'private']
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if existing().role in ['developer', 'admin'];
+      allow create: if isValidId(userId)
+        && isVerified()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().role == 'developer'
+        && incoming().followersCount == 0
+        && incoming().followingCount == 0
+        && incoming().reposCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().followersCount == existing().followersCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'displayName', 'bio', 'avatarUrl', 'portfolioUrl',
+              'location', 'preferredLanguage', 'followingCount', 'reposCount', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid != userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt']) &&
+            (
+              (incoming().followersCount == existing().followersCount + 1 && existsAfter(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + userId))) ||
+              (incoming().followersCount == existing().followersCount - 1 && !existsAfter(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + userId)))
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin()) && existing().uid == userId;
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && isVerified()
+          && request.auth.uid == userId
+          && isValidUserPrivate(incoming())
+          && incoming().uid == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && isVerified()
+          && (request.auth.uid == userId || isAdmin())
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'notificationsEnabled', 'editorTabSize', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /follows/{followId} {
+      allow get: if isValidId(followId) && isSignedIn() && (existing().followerId == request.auth.uid || existing().followingId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().followerId == request.auth.uid || existing().followingId == request.auth.uid || isAdmin());
+      allow create: if isValidId(followId)
+        && isVerified()
+        && isValidFollow(incoming())
+        && incoming().followerId == request.auth.uid
+        && followId == (request.auth.uid + '_' + incoming().followingId)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(incoming().followingId));
+      allow delete: if isValidId(followId)
+        && isVerified()
+        && (existing().followerId == request.auth.uid || isAdmin());
+    }
+
+    match /repos/{repoId} {
+      allow get: if isValidId(repoId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isRepoMember(repoId) || isAdmin()))
+      );
+      allow list: if existing().visibility == 'public' || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+      allow create: if isValidId(repoId)
+        && isVerified()
+        && isValidRepository(incoming())
+        && incoming().id == repoId
+        && incoming().ownerId == request.auth.uid
+        && incoming().starsCount == 0
+        && incoming().forksCount == 0
+        && incoming().watchersCount == 0
+        && incoming().likesCount == 0
+        && incoming().issuesCount == 0
+        && incoming().prsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(repoId)
+        && isVerified()
+        && isValidRepository(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (existing().ownerId == request.auth.uid || isRepoMember(repoId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'visibility', 'defaultBranch', 'branches', 'language', 'topics', 'updatedAt'])
+          ) ||
+          (
+            existing().visibility == 'public' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['starsCount', 'updatedAt']) &&
+            (
+              (incoming().starsCount == existing().starsCount + 1 && existsAfter(/databases/$(database)/documents/repos/$(repoId)/interactions/$(request.auth.uid + '_star'))) ||
+              (incoming().starsCount == existing().starsCount - 1 && !existsAfter(/databases/$(database)/documents/repos/$(repoId)/interactions/$(request.auth.uid + '_star')))
+            )
+          ) ||
+          (
+            existing().visibility == 'public' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['watchersCount', 'updatedAt']) &&
+            (
+              (incoming().watchersCount == existing().watchersCount + 1 && existsAfter(/databases/$(database)/documents/repos/$(repoId)/interactions/$(request.auth.uid + '_watch'))) ||
+              (incoming().watchersCount == existing().watchersCount - 1 && !existsAfter(/databases/$(database)/documents/repos/$(repoId)/interactions/$(request.auth.uid + '_watch')))
+            )
+          ) ||
+          (
+            existing().visibility == 'public' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+            (
+              (incoming().likesCount == existing().likesCount + 1 && existsAfter(/databases/$(database)/documents/repos/$(repoId)/interactions/$(request.auth.uid + '_like'))) ||
+              (incoming().likesCount == existing().likesCount - 1 && !existsAfter(/databases/$(database)/documents/repos/$(repoId)/interactions/$(request.auth.uid + '_like')))
+            )
+          ) ||
+          (
+            existing().visibility == 'public' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['forksCount', 'updatedAt']) &&
+            incoming().forksCount == existing().forksCount + 1
+          ) ||
+          (
+            (existing().visibility == 'public' || existing().ownerId == request.auth.uid || isRepoMember(repoId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['issuesCount', 'updatedAt']) &&
+            (incoming().issuesCount == existing().issuesCount + 1 || incoming().issuesCount == existing().issuesCount - 1)
+          ) ||
+          (
+            (existing().visibility == 'public' || existing().ownerId == request.auth.uid || isRepoMember(repoId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['prsCount', 'updatedAt']) &&
+            (incoming().prsCount == existing().prsCount + 1 || incoming().prsCount == existing().prsCount - 1)
+          )
+        );
+      allow delete: if isValidId(repoId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /members/{memberId} {
+        allow get: if isValidId(repoId) && isValidId(memberId) && canReadRepo(repoId);
+        allow list: if isValidId(repoId) && canReadRepo(repoId);
+        allow create: if isValidId(repoId)
+          && isValidId(memberId)
+          && isVerified()
+          && isValidRepoMember(incoming())
+          && incoming().uid == memberId
+          && incoming().addedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && repoExists(repoId)
+          && (getRepoData(repoId).ownerId == request.auth.uid || isAdmin());
+        allow update: if isValidId(repoId)
+          && isValidId(memberId)
+          && isVerified()
+          && isValidRepoMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role'])
+          && (getRepoData(repoId).ownerId == request.auth.uid || isAdmin());
+        allow delete: if isValidId(repoId)
+          && isValidId(memberId)
+          && isVerified()
+          && repoExists(repoId)
+          && (getRepoData(repoId).ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /files/{fileId} {
+        allow get: if isValidId(repoId) && isValidId(fileId) && canReadRepo(repoId);
+        allow list: if isValidId(repoId) && canReadRepo(repoId);
+        allow create: if isValidId(repoId)
+          && isValidId(fileId)
+          && isVerified()
+          && isValidRepoFile(incoming())
+          && incoming().id == fileId
+          && incoming().repoId == repoId
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteRepo(repoId);
+        allow update: if isValidId(repoId)
+          && isValidId(fileId)
+          && isVerified()
+          && isValidRepoFile(incoming())
+          && incoming().id == existing().id
+          && incoming().repoId == existing().repoId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['path', 'name', 'folder', 'branch', 'language', 'content', 'updatedBy', 'updatedAt'])
+          && canWriteRepo(repoId);
+        allow delete: if isValidId(repoId) && isValidId(fileId) && canWriteRepo(repoId);
+      }
+
+      match /commits/{commitId} {
+        allow get: if isValidId(repoId) && isValidId(commitId) && canReadRepo(repoId);
+        allow list: if isValidId(repoId) && canReadRepo(repoId);
+        allow create: if isValidId(repoId)
+          && isValidId(commitId)
+          && isVerified()
+          && isValidRepoCommit(incoming())
+          && incoming().id == commitId
+          && incoming().repoId == repoId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && canWriteRepo(repoId);
+        allow update, delete: if false;
+      }
+
+      match /interactions/{interactionId} {
+        allow get: if isValidId(repoId) && isValidId(interactionId) && canReadRepo(repoId);
+        allow list: if isValidId(repoId) && canReadRepo(repoId);
+        allow create: if isValidId(repoId)
+          && isValidId(interactionId)
+          && isVerified()
+          && isValidRepoInteraction(incoming())
+          && incoming().id == interactionId
+          && incoming().repoId == repoId
+          && incoming().userId == request.auth.uid
+          && interactionId == (request.auth.uid + '_' + incoming().type)
+          && incoming().createdAt == request.time
+          && canReadRepo(repoId);
+        allow delete: if isValidId(repoId)
+          && isValidId(interactionId)
+          && isVerified()
+          && (existing().userId == request.auth.uid || isAdmin());
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(repoId) && isValidId(commentId) && canReadRepo(repoId);
+        allow list: if isValidId(repoId) && canReadRepo(repoId);
+        allow create: if isValidId(repoId)
+          && isValidId(commentId)
+          && isVerified()
+          && isValidRepoComment(incoming())
+          && incoming().id == commentId
+          && incoming().repoId == repoId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canReadRepo(repoId);
+        allow update: if isValidId(repoId)
+          && isValidId(commentId)
+          && isVerified()
+          && isValidRepoComment(incoming())
+          && incoming().id == existing().id
+          && incoming().repoId == existing().repoId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'updatedAt'])
+          && (existing().authorId == request.auth.uid || isAdmin());
+        allow delete: if isValidId(repoId)
+          && isValidId(commentId)
+          && isVerified()
+          && (existing().authorId == request.auth.uid || (repoExists(repoId) && getRepoData(repoId).ownerId == request.auth.uid) || isAdmin());
+      }
+
+      match /issues/{issueId} {
+        allow get: if isValidId(repoId) && isValidId(issueId) && canReadRepo(repoId);
+        allow list: if isValidId(repoId) && canReadRepo(repoId);
+        allow create: if isValidId(repoId)
+          && isValidId(issueId)
+          && isVerified()
+          && isValidRepoIssue(incoming())
+          && incoming().id == issueId
+          && incoming().repoId == repoId
+          && incoming().authorId == request.auth.uid
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canReadRepo(repoId);
+        allow update: if isValidId(repoId)
+          && isValidId(issueId)
+          && isVerified()
+          && isValidRepoIssue(incoming())
+          && incoming().id == existing().id
+          && incoming().repoId == existing().repoId
+          && incoming().ownerId == existing().ownerId
+          && incoming().authorId == existing().authorId
+          && incoming().number == existing().number
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              (existing().authorId == request.auth.uid || (repoExists(repoId) && getRepoData(repoId).ownerId == request.auth.uid) || isRepoMember(repoId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'status', 'priority', 'labels', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(repoId)
+          && isValidId(issueId)
+          && isVerified()
+          && (existing().authorId == request.auth.uid || (repoExists(repoId) && getRepoData(repoId).ownerId == request.auth.uid) || isAdmin());
+      }
+
+      match /pullRequests/{prId} {
+        allow get: if isValidId(repoId) && isValidId(prId) && canReadRepo(repoId);
+        allow list: if isValidId(repoId) && canReadRepo(repoId);
+        allow create: if isValidId(repoId)
+          && isValidId(prId)
+          && isVerified()
+          && isValidRepoPullRequest(incoming())
+          && incoming().id == prId
+          && incoming().repoId == repoId
+          && incoming().authorId == request.auth.uid
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canReadRepo(repoId);
+        allow update: if isValidId(repoId)
+          && isValidId(prId)
+          && isVerified()
+          && isValidRepoPullRequest(incoming())
+          && incoming().id == existing().id
+          && incoming().repoId == existing().repoId
+          && incoming().ownerId == existing().ownerId
+          && incoming().authorId == existing().authorId
+          && incoming().number == existing().number
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              existing().status == 'open' &&
+              (
+                (
+                  (repoExists(repoId) && getRepoData(repoId).ownerId == request.auth.uid) ||
+                  isRepoMember(repoId)
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'status', 'updatedAt'])
+              ) ||
+              (
+                existing().authorId == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'status', 'updatedAt']) &&
+                incoming().status in ['open', 'closed']
+              )
+            )
+          );
+        allow delete: if isValidId(repoId)
+          && isValidId(prId)
+          && isVerified()
+          && (existing().authorId == request.auth.uid || (repoExists(repoId) && getRepoData(repoId).ownerId == request.auth.uid) || isAdmin());
+      }
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notifId)
+        && isVerified()
+        && isValidNotification(incoming())
+        && incoming().id == notifId
+        && incoming().actorId == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notifId)
+        && isVerified()
+        && isValidNotification(incoming())
+        && (existing().recipientId == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().recipientId == existing().recipientId
+        && incoming().actorId == existing().actorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId)
+        && isVerified()
+        && (existing().recipientId == request.auth.uid || isAdmin());
+    }
+
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && (existing().actorId == request.auth.uid || isAdmin()))
+      );
+      allow list: if existing().visibility == 'public' || (isSignedIn() && (existing().actorId == request.auth.uid || isAdmin()));
+      allow create: if isValidId(activityId)
+        && isVerified()
+        && isValidActivityEvent(incoming())
+        && incoming().id == activityId
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(activityId) && isVerified() && (existing().actorId == request.auth.uid || isAdmin());
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "githubBob",
+  "description": "githubBob — AI-Powered Code Hosting & Developer Community",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

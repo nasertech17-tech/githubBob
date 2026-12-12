@@ -1,0 +1,297 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public developer profile on githubBob (strictly non-PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "portfolioUrl": { "type": "string", "maxLength": 250 },
+        "location": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["developer", "admin"] },
+        "followersCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "reposCount": { "type": "integer" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ar"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "displayName", "role", "followersCount", "followingCount", "reposCount", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private user settings and PII isolated from public profiles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "notificationsEnabled": { "type": "boolean" },
+        "editorTabSize": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "notificationsEnabled", "editorTabSize", "createdAt", "updatedAt"]
+    },
+    "Follow": {
+      "title": "Follow",
+      "description": "Developer follow relationship.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "followingId", "createdAt"]
+    },
+    "Repository": {
+      "title": "Repository",
+      "description": "Code repository hosted on githubBob.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "ownerAvatarUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 400 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "defaultBranch": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "branches": { "type": "array" },
+        "language": { "type": "string", "maxLength": 40 },
+        "topics": { "type": "array" },
+        "starsCount": { "type": "integer" },
+        "forksCount": { "type": "integer" },
+        "watchersCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "issuesCount": { "type": "integer" },
+        "prsCount": { "type": "integer" },
+        "forkedFromId": { "type": "string", "maxLength": 128 },
+        "forkedFromName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "ownerUsername", "visibility", "defaultBranch", "branches", "language", "starsCount", "forksCount", "watchersCount", "likesCount", "issuesCount", "prsCount", "createdAt", "updatedAt"]
+    },
+    "RepoMember": {
+      "title": "RepoMember",
+      "description": "Role-based collaborator permission on a repository.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "role": { "type": "string", "enum": ["admin", "maintainer", "contributor"] },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "role", "addedBy", "createdAt"]
+    },
+    "RepoFile": {
+      "title": "RepoFile",
+      "description": "Source code or documentation file stored in a repository.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "folder": { "type": "string", "maxLength": 200 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "language": { "type": "string", "maxLength": 40 },
+        "content": { "type": "string", "maxLength": 200000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "repoId", "ownerId", "path", "name", "folder", "branch", "language", "content", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "RepoCommit": {
+      "title": "RepoCommit",
+      "description": "Commit record in a repository branch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 500 },
+        "filesChanged": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "repoId", "branch", "message", "authorId", "authorName", "filesChanged", "createdAt"]
+    },
+    "RepoInteraction": {
+      "title": "RepoInteraction",
+      "description": "User star, watch, or like interaction on a repository.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["star", "watch", "like"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "repoId", "userId", "type", "createdAt"]
+    },
+    "RepoComment": {
+      "title": "RepoComment",
+      "description": "Developer discussion comment on a repository.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 500 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "repoId", "authorId", "authorName", "body", "createdAt", "updatedAt"]
+    },
+    "RepoIssue": {
+      "title": "RepoIssue",
+      "description": "Bug report or feature issue tracked in a repository.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 500 },
+        "number": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "labels": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "repoId", "repoName", "ownerId", "authorId", "authorName", "number", "title", "body", "status", "priority", "labels", "createdAt", "updatedAt"]
+    },
+    "RepoPullRequest": {
+      "title": "RepoPullRequest",
+      "description": "Pull request proposing branch changes in a repository.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 500 },
+        "number": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 4000 },
+        "sourceBranch": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetBranch": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["open", "merged", "closed"] },
+        "filesChanged": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "repoId", "repoName", "ownerId", "authorId", "authorName", "number", "title", "body", "sourceBranch", "targetBranch", "status", "filesChanged", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "actorAvatarUrl": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["star", "fork", "follow", "issue", "pr", "comment"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "targetPath": { "type": "string", "maxLength": 160 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientId", "actorId", "actorName", "type", "title", "message", "read", "createdAt"]
+    },
+    "ActivityEvent": {
+      "title": "ActivityEvent",
+      "description": "Developer activity feed entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "actorAvatarUrl": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["repo_created", "commit", "star", "fork", "issue", "pr"] },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorName", "type", "repoId", "repoName", "summary", "visibility", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public developer profile records (no PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated private user settings and email PII."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/Follow" },
+      "description": "Developer follow edges."
+    },
+    "/repos/{repoId}": {
+      "schema": { "$ref": "#/entities/Repository" },
+      "description": "Source code repositories."
+    },
+    "/repos/{repoId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/RepoMember" },
+      "description": "Repository RBAC collaborator roles."
+    },
+    "/repos/{repoId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/RepoFile" },
+      "description": "Repository files and folder structure."
+    },
+    "/repos/{repoId}/commits/{commitId}": {
+      "schema": { "$ref": "#/entities/RepoCommit" },
+      "description": "Repository commit history."
+    },
+    "/repos/{repoId}/interactions/{interactionId}": {
+      "schema": { "$ref": "#/entities/RepoInteraction" },
+      "description": "Repository stars, watches, and likes."
+    },
+    "/repos/{repoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/RepoComment" },
+      "description": "Repository comments."
+    },
+    "/repos/{repoId}/issues/{issueId}": {
+      "schema": { "$ref": "#/entities/RepoIssue" },
+      "description": "Repository issues."
+    },
+    "/repos/{repoId}/pullRequests/{prId}": {
+      "schema": { "$ref": "#/entities/RepoPullRequest" },
+      "description": "Repository pull requests."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notifications."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityEvent" },
+      "description": "Developer activity feed."
+    }
+  }
+}
